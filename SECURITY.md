@@ -40,3 +40,14 @@ This server implements several proactive defense-in-depth measures:
 4. **Environment Isolation**: Sensitive configuration values and credentials are strictly loaded via `.env` and kept out of version control.
 5. **Media Download Origin Validation & SSRF Prevention**: The `download_picker_media` tool strictly validates that all download base URLs use HTTPS and belong exclusively to trusted Google Photos media domains (`*.googleusercontent.com`, `*.photos.google.com`, `photoslibrary.googleapis.com`), eliminating SSRF and token exfiltration risks.
 6. **Memory Exhaustion Safeguards**: In-memory base64 responses are strictly capped at 10MB to avoid Node.js heap exhaustion; `savePath` enables direct-to-disk streaming with O(1) heap memory overhead for large media and videos.
+
+---
+
+## Dependency Security
+
+Dependabot version updates are configured in `.github/dependabot.yml`. Run `npm audit --omit=dev` to check the production dependency tree.
+
+Known advisories that need a major upgrade, tracked for separate PRs:
+
+- `@keyv/sqlite` 4.x brings in `sqlite3`, whose native-build toolchain (`node-gyp`, `tar`, `cacache`) carries high-severity advisories. The fix is `@keyv/sqlite` 6.x (with `keyv` 6.x), which must be verified against existing `tokens.db` files before release.
+- `googleapis` and `google-auth-library` bring in `gaxios` → `rimraf` → `glob` versions with moderate advisories. The fix is the next major of both packages.

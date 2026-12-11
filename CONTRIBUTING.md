@@ -78,6 +78,15 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) speci
 
 Keep commit subjects imperative and under 72 characters (e.g., `fix: correct oauth header conversion`).
 
+### Dependency Updates
+
+Dependabot (`.github/dependabot.yml`) opens weekly grouped PRs for minor and patch npm updates and individual PRs for major updates. GitHub Actions updates arrive monthly. When updating dependencies by hand:
+
+- Apply semver-compatible updates first, then run `npm audit fix` without `--force`.
+- Upgrade one major version per PR, after reading its changelog for breaking changes.
+- Check production advisories with `npm audit --omit=dev` and note any you cannot fix in the PR description.
+- Keep `package.json` and `package-lock.json` in the same commit.
+
 ---
 
 ## Mandatory Verification Checks

@@ -136,10 +136,14 @@ npm run dev      # Dev mode with live reload
 
 ### Dynamic port
 
-```bash
-PORT=3001 npm start
-# Also update GOOGLE_REDIRECT_URI in .env to match
+Set the port in `.env`, not on the command line. Values in `.env` are loaded with `override: true`, so a `PORT=3000` line in `.env` takes precedence over `PORT=3001 npm start`.
+
+```env
+PORT=3001
+GOOGLE_REDIRECT_URI=http://localhost:3001/auth/callback
 ```
+
+The redirect URI must also be registered for the new port in Google Cloud Console.
 
 ## Client configuration
 

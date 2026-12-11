@@ -344,7 +344,6 @@ export function hasWindowsExplicitDenyAces(
   return false;
 }
 
-
 /**
  * Enforces restrictive owner-only ACLs on Windows using icacls.exe.
  * Atomically strips inherited permissions, grants full control exclusively to the current user,
@@ -423,10 +422,14 @@ export function enforceWindowsOwnerOnlyAcl(targetPath: string): void {
 
     // 3. If any removals were performed, verify DACL has no remaining owner deny or non-owner ACEs
     if (nonOwnerIdentities.length > 0 || ownerDenyIdentities.length > 0) {
-      const verifyOutput = childProcess.execFileSync("icacls.exe", [targetPath], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
+      const verifyOutput = childProcess.execFileSync(
+        "icacls.exe",
+        [targetPath],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      );
 
       const remainingOwnerDeny = parseWindowsOwnerDenyAces(
         verifyOutput,
