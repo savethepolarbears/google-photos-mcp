@@ -73,6 +73,6 @@
     "qs": "^6.16.0"
   },
   "optionalDependencies": {
-    "@rollup/rollup-darwin-x64": "^4.59.0"
+    "@rollup/rollup-darwin-x64": "^4.70.0"
   }
 }
