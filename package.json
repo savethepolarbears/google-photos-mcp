@@ -28,30 +28,30 @@
   "license": "MIT",
   "dependencies": {
     "@keyv/sqlite": "^4.0.8",
-    "@modelcontextprotocol/sdk": "^1.32.0",
-    "axios": "^1.20.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "axios": "^1.22.0",
     "dotenv": "^17.4.2",
-    "express": "^5.0.1",
+    "express": "^5.3.0",
     "google-auth-library": "^10.9.1",
     "googleapis": "^173.0.0",
     "keyv": "^5.6.0",
     "winston": "^3.17.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.4",
+    "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
-    "@vitest/coverage-v8": "^4.1.11",
-    "eslint": "^10.12.0",
-    "markdownlint-cli2": "^0.23.3",
-    "prettier": "^3.9.9",
-    "supertest": "^7.3.1",
+    "@vitest/coverage-v8": "^4.1.12",
+    "eslint": "^10.16.0",
+    "markdownlint-cli2": "^0.24.2",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.71.0",
-    "vitest": "^4.1.11"
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "google-auth-library": "$google-auth-library",
