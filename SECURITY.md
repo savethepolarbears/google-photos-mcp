@@ -47,7 +47,6 @@ This server implements several proactive defense-in-depth measures:
 
 Dependabot version updates are configured in `.github/dependabot.yml`. Run `npm audit --omit=dev` to check the production dependency tree.
 
-Known advisories that need a major upgrade, tracked for separate PRs:
+Token storage uses `keyv` 6 with `@keyv/sqlite` 6, which is backed by `better-sqlite3`. Databases written by the earlier `sqlite3`-based release are read without migration, and owner-only permissions on `tokens.db` and its sidecars are unchanged.
 
-- `@keyv/sqlite` 4.x brings in `sqlite3`, whose native-build toolchain (`node-gyp`, `tar`, `cacache`) carries high-severity advisories. The fix is `@keyv/sqlite` 6.x (with `keyv` 6.x), which must be verified against existing `tokens.db` files before release.
-- `googleapis` and `google-auth-library` bring in `gaxios` → `rimraf` → `glob` versions with moderate advisories. The fix is the next major of both packages.
+`npm audit` reports no moderate, high or critical advisories. Four low-severity advisories remain in development-only Markdown linting dependencies (`markdownlint-cli2` and its `katex`/`micromark` math extensions).
