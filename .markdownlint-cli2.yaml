@@ -7,7 +7,6 @@ globs:
   - "!node_modules"
   - "!dist"
   - "!.git"
-  - "!.jules"
   - "!.planning"
 
 # Enable auto-fix when running with --fix
