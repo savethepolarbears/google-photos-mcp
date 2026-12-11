@@ -30,7 +30,7 @@
     "@keyv/sqlite": "^4.0.8",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "axios": "^1.22.0",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "google-auth-library": "^10.9.1",
     "googleapis": "^173.0.0",
