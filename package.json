@@ -32,7 +32,7 @@
     "axios": "^1.22.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "google-auth-library": "^11.3.4",
+    "google-auth-library": "^11.4.0",
     "googleapis": "^190.0.0",
     "keyv": "^6.2.0",
     "winston": "^3.17.0",
