@@ -28,11 +28,11 @@
   "license": "MIT",
   "dependencies": {
     "@keyv/sqlite": "^6.2.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "axios": "^1.22.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "google-auth-library": "^11.4.0",
+    "google-auth-library": "^11.4.1",
     "googleapis": "^190.0.0",
     "keyv": "^6.2.0",
     "winston": "^3.17.0",
@@ -73,6 +73,6 @@
     "qs": "^6.16.0"
   },
   "optionalDependencies": {
-    "@rollup/rollup-darwin-x64": "^4.70.2"
+    "@rollup/rollup-darwin-x64": "^4.71.1"
   }
 }
