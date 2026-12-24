@@ -8,14 +8,10 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import KeyvSqlite from "@keyv/sqlite";
+import { DatabaseSync } from "node:sqlite";
 import type { TokenData } from "../../src/auth/tokens.js";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
 
 function makeToken(overrides: Partial<TokenData> = {}): TokenData {
   return {
@@ -49,12 +45,15 @@ describe("tokens.ts — SQLite persistence (Keyv v6)", () => {
   }
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(PROJECT_ROOT, ".tmp-tokens-test-"));
+    tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "google-photos-mcp-tokens-"),
+    );
     dbPath = path.join(tmpDir, "tokens.db");
     vi.resetModules();
   });
 
   afterEach(() => {
+    vi.doUnmock("../../src/utils/logger.js");
     vi.doUnmock("../../src/utils/config.js");
     vi.resetModules();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -81,18 +80,27 @@ describe("tokens.ts — SQLite persistence (Keyv v6)", () => {
     expect(recovered?.access_token).toBe("new-access");
   });
 
-  it("recovers legacy tokens:-prefixed rows from pre-v6 SQLite databases", async () => {
-    // Seed a legacy keyv v5-style row directly in SQLite
-    const sqlite = new KeyvSqlite(`sqlite://${dbPath}`);
-    const legacyToken = makeToken({
-      userId: "legacy_user",
-      access_token: "legacy-access",
-      retrievedAt: 1_700_000_000_000,
-    });
-    const wrapped = JSON.stringify({ value: JSON.stringify(legacyToken) });
-    await sqlite.query(
-      `INSERT INTO keyv (key, value) VALUES ('tokens:legacy_user', '${wrapped.replace(/'/g, "''")}')`,
-    );
+  it("recovers tokens from a real pre-v6 (@keyv/sqlite v4) database via auto-migration", async () => {
+    // Seed a genuine pre-v6 SQLite table (no `namespace` or `expires` columns)
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.exec("CREATE TABLE keyv(key VARCHAR(255) PRIMARY KEY, value TEXT)");
+      const legacyToken = makeToken({
+        userId: "legacy_user",
+        access_token: "legacy-access",
+        retrievedAt: 1_700_000_000_000,
+      });
+      const wrapped = JSON.stringify({
+        value: JSON.stringify(legacyToken),
+        expires: null,
+      });
+      db.prepare("INSERT INTO keyv (key, value) VALUES (?, ?)").run(
+        "tokens:legacy_user",
+        wrapped,
+      );
+    } finally {
+      db.close();
+    }
 
     const restarted = await importTokensWithTempDb();
     const recovered = await restarted.getFirstAvailableTokens();

@@ -688,7 +688,8 @@ export async function getFirstAvailableTokens(): Promise<TokenData | null> {
   try {
     const parsed: TokenData[] = [];
 
-    // 1. Primary path: Keyv's public iterator() API (works across Keyv v6+ and @keyv/sqlite v6+).
+    // Primary path: Keyv's public iterator() API (works across Keyv v6+ and
+    // @keyv/sqlite v6+, which auto-migrates pre-v6 `tokens:`-prefixed tables on open).
     if (typeof tokenStore.iterator === "function") {
       for await (const entry of tokenStore.iterator()) {
         const value = Array.isArray(entry) ? entry[1] : undefined;
@@ -697,39 +698,14 @@ export async function getFirstAvailableTokens(): Promise<TokenData | null> {
           parsed.push(tokenData);
         }
       }
-    }
-
-    // 2. Fallback for legacy SQLite databases with `tokens:`-prefixed keys or adapters without iterator().
-    if (parsed.length === 0) {
-      type QueryableAdapter = {
-        query?: (sql: string) => Promise<Array<{ key: string; value: string }>>;
-      };
-      const storeWithInternals = tokenStore as Keyv<string> & {
-        store?: QueryableAdapter;
-        opts?: { store?: QueryableAdapter };
-      };
-      const adapter =
-        storeWithInternals.store ?? storeWithInternals.opts?.store;
-
-      if (adapter && typeof adapter.query === "function") {
-        const rows = await adapter.query(
-          `SELECT key, value FROM keyv WHERE key LIKE 'tokens:%'`,
-        );
-        for (const row of rows) {
-          const tokenData = parseStoredTokenValue(row.value);
-          if (tokenData) {
-            parsed.push(tokenData);
-          }
-        }
-      } else if (_savedUserIds.size > 0) {
-        // 3. Fallback: iterate the in-memory user index (used in tests / non-iterable adapters).
-        const results = await Promise.all(
-          [..._savedUserIds].map((uid) => getTokens(uid)),
-        );
-        for (const result of results) {
-          if (result) {
-            parsed.push(result);
-          }
+    } else if (_savedUserIds.size > 0) {
+      // Fallback: iterate the in-memory user index (used in unit tests / non-iterable adapters).
+      const results = await Promise.all(
+        [..._savedUserIds].map((uid) => getTokens(uid)),
+      );
+      for (const result of results) {
+        if (result) {
+          parsed.push(result);
         }
       }
     }
