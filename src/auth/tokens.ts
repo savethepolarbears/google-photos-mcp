@@ -653,56 +653,85 @@ export async function getTokens(userId: string): Promise<TokenData | null> {
   return JSON.parse(raw) as TokenData;
 }
 
+function parseStoredTokenValue(raw: unknown): TokenData | null {
+  try {
+    if (typeof raw === "string") {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && "value" in parsed) {
+        const inner = (parsed as { value?: unknown }).value;
+        if (typeof inner === "string") {
+          return JSON.parse(inner) as TokenData;
+        }
+        if (inner && typeof inner === "object") {
+          return inner as TokenData;
+        }
+      }
+      if (parsed && typeof parsed === "object") {
+        return parsed as TokenData;
+      }
+      return null;
+    }
+    if (raw && typeof raw === "object") {
+      return raw as TokenData;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Return tokens for any stored user — sorted by retrievedAt descending.
  * Useful for single-user scenarios or when any valid credential will do.
  */
 export async function getFirstAvailableTokens(): Promise<TokenData | null> {
   try {
-    // Try the SQLite adapter's query() first (production path).
-    const store = tokenStore as Keyv<string> & {
-      opts?: {
-        store?: {
-          query?: (
-            sql: string,
-          ) => Promise<Array<{ key: string; value: string }>>;
-        };
+    const parsed: TokenData[] = [];
+
+    // 1. Primary path: Keyv's public iterator() API (works across Keyv v6+ and @keyv/sqlite v6+).
+    if (typeof tokenStore.iterator === "function") {
+      for await (const entry of tokenStore.iterator()) {
+        const value = Array.isArray(entry) ? entry[1] : undefined;
+        const tokenData = parseStoredTokenValue(value);
+        if (tokenData) {
+          parsed.push(tokenData);
+        }
+      }
+    }
+
+    // 2. Fallback for legacy SQLite databases with `tokens:`-prefixed keys or adapters without iterator().
+    if (parsed.length === 0) {
+      type QueryableAdapter = {
+        query?: (sql: string) => Promise<Array<{ key: string; value: string }>>;
       };
-    };
-    const adapter = store.opts?.store;
+      const storeWithInternals = tokenStore as Keyv<string> & {
+        store?: QueryableAdapter;
+        opts?: { store?: QueryableAdapter };
+      };
+      const adapter =
+        storeWithInternals.store ?? storeWithInternals.opts?.store;
 
-    let parsed: TokenData[] = [];
-
-    if (adapter && typeof adapter.query === "function") {
-      // The @keyv/sqlite table is named after the namespace ("tokens").
-      const rows: Array<{ key: string; value: string }> = await adapter.query(
-        `SELECT key, value FROM keyv WHERE key LIKE 'tokens:%'`,
-      );
-      parsed = rows
-        .map((row) => {
-          try {
-            // Keyv stores values as {"value": "{...}"} — need to unwrap
-            const keyvWrapper = JSON.parse(row.value);
-            const innerValue =
-              typeof keyvWrapper === "object" && keyvWrapper?.value
-                ? keyvWrapper.value
-                : row.value;
-            const tokenData =
-              typeof innerValue === "string"
-                ? (JSON.parse(innerValue) as TokenData)
-                : (innerValue as TokenData);
-            return tokenData;
-          } catch {
-            return null;
+      if (adapter && typeof adapter.query === "function") {
+        const rows = await adapter.query(
+          `SELECT key, value FROM keyv WHERE key LIKE 'tokens:%'`,
+        );
+        for (const row of rows) {
+          const tokenData = parseStoredTokenValue(row.value);
+          if (tokenData) {
+            parsed.push(tokenData);
           }
-        })
-        .filter((t): t is TokenData => t !== null);
-    } else if (_savedUserIds.size > 0) {
-      // Fallback: iterate the in-memory user index (used in tests / non-SQLite adapters).
-      const results = await Promise.all(
-        [..._savedUserIds].map((uid) => getTokens(uid)),
-      );
-      parsed = results.filter((t): t is TokenData => t !== null);
+        }
+      } else if (_savedUserIds.size > 0) {
+        // 3. Fallback: iterate the in-memory user index (used in tests / non-iterable adapters).
+        const results = await Promise.all(
+          [..._savedUserIds].map((uid) => getTokens(uid)),
+        );
+        for (const result of results) {
+          if (result) {
+            parsed.push(result);
+          }
+        }
+      }
     }
 
     if (parsed.length === 0) {
