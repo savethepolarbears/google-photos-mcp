@@ -599,7 +599,7 @@ const tokenStore = new Keyv<string>({
 });
 
 // In-memory index of user IDs saved this process lifetime.
-// Used as a fallback when the adapter lacks a query() method (e.g. in tests).
+// Used as a fallback when Keyv itself is mocked without an iterator() method (e.g. in unit tests).
 const _savedUserIds = new Set<string>();
 
 if (typeof tokenStore.on === "function") {
@@ -644,37 +644,52 @@ export async function saveTokens(
 }
 
 /**
+ * Close the underlying token store connection (e.g. during graceful shutdown or test cleanup).
+ */
+export async function closeTokenStore(): Promise<void> {
+  if (typeof tokenStore.disconnect === "function") {
+    await tokenStore.disconnect();
+  }
+}
+
+/**
  * Retrieve authentication tokens for a specific user.
  * Returns null if no tokens exist for that userId.
  */
 export async function getTokens(userId: string): Promise<TokenData | null> {
   const raw = await tokenStore.get(userId);
   if (!raw) return null;
-  return JSON.parse(raw) as TokenData;
+  return parseStoredTokenValue(raw);
+}
+
+function isTokenData(value: unknown): value is TokenData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.access_token === "string" &&
+    candidate.access_token.length > 0 &&
+    typeof candidate.refresh_token === "string" &&
+    candidate.refresh_token.length > 0 &&
+    typeof candidate.expiry_date === "number" &&
+    Number.isFinite(candidate.expiry_date)
+  );
 }
 
 function parseStoredTokenValue(raw: unknown): TokenData | null {
   try {
-    if (typeof raw === "string") {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object" && "value" in parsed) {
-        const inner = (parsed as { value?: unknown }).value;
-        if (typeof inner === "string") {
-          return JSON.parse(inner) as TokenData;
-        }
-        if (inner && typeof inner === "object") {
-          return inner as TokenData;
-        }
-      }
-      if (parsed && typeof parsed === "object") {
-        return parsed as TokenData;
-      }
-      return null;
+    let value: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      "value" in value
+    ) {
+      const inner = (value as { value?: unknown }).value;
+      value = typeof inner === "string" ? JSON.parse(inner) : inner;
     }
-    if (raw && typeof raw === "object") {
-      return raw as TokenData;
-    }
-    return null;
+    return isTokenData(value) ? value : null;
   } catch {
     return null;
   }
@@ -699,7 +714,7 @@ export async function getFirstAvailableTokens(): Promise<TokenData | null> {
         }
       }
     } else if (_savedUserIds.size > 0) {
-      // Fallback: iterate the in-memory user index (used in unit tests / non-iterable adapters).
+      // Fallback: iterate the in-memory user index (only triggers when Keyv itself is mocked without iterator()).
       const results = await Promise.all(
         [..._savedUserIds].map((uid) => getTokens(uid)),
       );
