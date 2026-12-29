@@ -599,7 +599,7 @@ const tokenStore = new Keyv<string>({
 });
 
 // In-memory index of user IDs saved this process lifetime.
-// Used as a fallback when the adapter lacks a query() method (e.g. in tests).
+// Used as a fallback when Keyv itself is mocked without an iterator() method (e.g. in unit tests).
 const _savedUserIds = new Set<string>();
 
 if (typeof tokenStore.on === "function") {
@@ -644,13 +644,55 @@ export async function saveTokens(
 }
 
 /**
+ * Close the underlying token store connection (e.g. during graceful shutdown or test cleanup).
+ */
+export async function closeTokenStore(): Promise<void> {
+  if (typeof tokenStore.disconnect === "function") {
+    await tokenStore.disconnect();
+  }
+}
+
+/**
  * Retrieve authentication tokens for a specific user.
  * Returns null if no tokens exist for that userId.
  */
 export async function getTokens(userId: string): Promise<TokenData | null> {
   const raw = await tokenStore.get(userId);
   if (!raw) return null;
-  return JSON.parse(raw) as TokenData;
+  return parseStoredTokenValue(raw);
+}
+
+function isTokenData(value: unknown): value is TokenData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.access_token === "string" &&
+    candidate.access_token.length > 0 &&
+    typeof candidate.refresh_token === "string" &&
+    candidate.refresh_token.length > 0 &&
+    typeof candidate.expiry_date === "number" &&
+    Number.isFinite(candidate.expiry_date)
+  );
+}
+
+function parseStoredTokenValue(raw: unknown): TokenData | null {
+  try {
+    let value: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      "value" in value
+    ) {
+      const inner = (value as { value?: unknown }).value;
+      value = typeof inner === "string" ? JSON.parse(inner) : inner;
+    }
+    return isTokenData(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -659,50 +701,28 @@ export async function getTokens(userId: string): Promise<TokenData | null> {
  */
 export async function getFirstAvailableTokens(): Promise<TokenData | null> {
   try {
-    // Try the SQLite adapter's query() first (production path).
-    const store = tokenStore as Keyv<string> & {
-      opts?: {
-        store?: {
-          query?: (
-            sql: string,
-          ) => Promise<Array<{ key: string; value: string }>>;
-        };
-      };
-    };
-    const adapter = store.opts?.store;
+    const parsed: TokenData[] = [];
 
-    let parsed: TokenData[] = [];
-
-    if (adapter && typeof adapter.query === "function") {
-      // The @keyv/sqlite table is named after the namespace ("tokens").
-      const rows: Array<{ key: string; value: string }> = await adapter.query(
-        `SELECT key, value FROM keyv WHERE key LIKE 'tokens:%'`,
-      );
-      parsed = rows
-        .map((row) => {
-          try {
-            // Keyv stores values as {"value": "{...}"} — need to unwrap
-            const keyvWrapper = JSON.parse(row.value);
-            const innerValue =
-              typeof keyvWrapper === "object" && keyvWrapper?.value
-                ? keyvWrapper.value
-                : row.value;
-            const tokenData =
-              typeof innerValue === "string"
-                ? (JSON.parse(innerValue) as TokenData)
-                : (innerValue as TokenData);
-            return tokenData;
-          } catch {
-            return null;
-          }
-        })
-        .filter((t): t is TokenData => t !== null);
+    // Primary path: Keyv's public iterator() API (works across Keyv v6+ and
+    // @keyv/sqlite v6+, which auto-migrates pre-v6 `tokens:`-prefixed tables on open).
+    if (typeof tokenStore.iterator === "function") {
+      for await (const entry of tokenStore.iterator()) {
+        const value = Array.isArray(entry) ? entry[1] : undefined;
+        const tokenData = parseStoredTokenValue(value);
+        if (tokenData) {
+          parsed.push(tokenData);
+        }
+      }
     } else if (_savedUserIds.size > 0) {
-      // Fallback: iterate the in-memory user index (used in tests / non-SQLite adapters).
+      // Fallback: iterate the in-memory user index (only triggers when Keyv itself is mocked without iterator()).
       const results = await Promise.all(
         [..._savedUserIds].map((uid) => getTokens(uid)),
       );
-      parsed = results.filter((t): t is TokenData => t !== null);
+      for (const result of results) {
+        if (result) {
+          parsed.push(result);
+        }
+      }
     }
 
     if (parsed.length === 0) {
