@@ -278,6 +278,7 @@ export const downloadPickerMediaSchema = z
     mimeType: z.string().min(1, "mimeType cannot be empty").optional(),
     processingStatus: z.string().optional(),
     downloadOriginal: z.boolean().optional(),
+    downloadMotion: z.boolean().optional(),
     width: z
       .number()
       .int("width must be an integer")
@@ -315,4 +316,19 @@ export const downloadPickerMediaSchema = z
   )
   .refine((data) => !(data.includeBase64 === false && !data.savePath), {
     message: "savePath must be provided when includeBase64 is false",
-  });
+  })
+  .refine(
+    (data) =>
+      !data.downloadMotion || Boolean(data.sessionId && data.mediaItemId),
+    {
+      message: "Motion downloads require sessionId and mediaItemId",
+    },
+  )
+  .refine(
+    (data) =>
+      !data.downloadMotion ||
+      (data.width === undefined && data.height === undefined),
+    {
+      message: "width and height are only supported for image downloads",
+    },
+  );
