@@ -464,6 +464,26 @@ describe("deletePickerSessionSchema", () => {
 });
 
 describe("downloadPickerMediaSchema", () => {
+  it("accepts a motion download for a selected photo", () => {
+    const result = downloadPickerMediaSchema.parse({
+      sessionId: "session",
+      mediaItemId: "photo",
+      downloadMotion: true,
+    });
+    expect(result.downloadMotion).toBe(true);
+  });
+
+  it("rejects image dimensions for motion downloads", () => {
+    expect(() =>
+      downloadPickerMediaSchema.parse({
+        sessionId: "session",
+        mediaItemId: "photo",
+        downloadMotion: true,
+        width: 640,
+      }),
+    ).toThrow("width and height are only supported for image downloads");
+  });
+
   it("accepts valid baseUrl alone when isVideo or mimeType is provided", () => {
     const result1 = downloadPickerMediaSchema.parse({
       baseUrl: "https://photos.google.com/sample",

@@ -672,7 +672,7 @@ export class GooglePhotosMCPCore {
         {
           name: "download_picker_media",
           description:
-            "Download photo or video media bytes from a Google Photos Picker session using authenticated OAuth requests. Pass either the item's baseUrl or both sessionId and mediaItemId (if both baseUrl and mediaItemId are supplied with sessionId, they must identify the same item). Returns base64 data and/or writes bytes directly to savePath. Note: Original full-resolution files are downloaded for images (=d); videos are provided as high-quality transcoded MP4 streams (=dv) and require video processingStatus to be explicitly READY before downloading.",
+            "Download photo or video media bytes from a Google Photos Picker session using authenticated OAuth requests. Pass either the item's baseUrl or both sessionId and mediaItemId (if all are supplied, they must identify the same item). Set downloadMotion to true with sessionId and mediaItemId to download the motion clip of a selected Live Photo or motion photo. Returns base64 data and/or writes bytes directly to savePath. Ordinary videos require processingStatus READY.",
           inputSchema: {
             type: "object",
             properties: {
@@ -706,6 +706,12 @@ export class GooglePhotosMCPCore {
                 description:
                   "Whether to download full-resolution original media (appends =d for images). Defaults to true. Note: For videos, Google Photos base URLs exclusively provide a high-quality transcoded MP4 stream via =dv; original unmodified video files cannot be retrieved via baseUrl. If false and dimensions are omitted for images, defaults to 2048x2048 preview.",
                 default: true,
+              },
+              downloadMotion: {
+                type: "boolean",
+                description:
+                  "Download the video component of a selected Live Photo or motion photo. Requires sessionId and mediaItemId. Omit width and height. The result reports the clip's MIME type, such as video/quicktime or video/mp4.",
+                default: false,
               },
               width: {
                 type: "number",

@@ -514,6 +514,8 @@ interface PickerMediaItem {
   };
 }
 
+type PickerPhotoItem = PhotoItem & { pickerType?: PickerMediaItem["type"] };
+
 /**
  * Lists media items selected by the user in a completed Picker session.
  * Maps the Picker `mediaFile` schema to this project's `PhotoItem` interface.
@@ -523,7 +525,7 @@ export async function listPickerSessionMediaItems(
   sessionId: string,
   pageSize = 25,
   pageToken?: string,
-): Promise<{ photos: PhotoItem[]; nextPageToken?: string }> {
+): Promise<{ photos: PickerPhotoItem[]; nextPageToken?: string }> {
   const client = getPickerClient(oauth2Client);
   const response = await withQuotaRetry(
     async () => {
@@ -541,8 +543,9 @@ export async function listPickerSessionMediaItems(
   const photos = items.map((item) => {
     const videoMetadata = item.mediaFile?.mediaFileMetadata?.videoMetadata;
     const processingStatus = videoMetadata?.processingStatus;
-    const photo: PhotoItem = {
+    const photo: PickerPhotoItem = {
       id: item.id ?? item.mediaFile?.mediaFileId ?? "",
+      pickerType: item.type,
       filename: item.mediaFile?.filename ?? "",
       baseUrl: item.mediaFile?.baseUrl ?? "",
       productUrl: item.mediaFile?.baseUrl ?? "",
@@ -583,6 +586,8 @@ export interface DownloadPickerMediaOptions {
    * defaults to '=w2048-h2048'.
    */
   downloadOriginal?: boolean;
+  /** Download a selected photo's motion clip, if Google has one. */
+  downloadMotion?: boolean;
   width?: number;
   height?: number;
   isVideo?: boolean;
@@ -635,6 +640,17 @@ export async function downloadPickerMedia(
   oauth2Client: OAuth2Client,
   options: DownloadPickerMediaOptions,
 ): Promise<DownloadPickerMediaResult> {
+  if (options.downloadMotion && (!options.sessionId || !options.mediaItemId)) {
+    throw new Error("Motion downloads require sessionId and mediaItemId");
+  }
+
+  if (
+    options.downloadMotion &&
+    (options.width !== undefined || options.height !== undefined)
+  ) {
+    throw new Error("width and height are only supported for image downloads");
+  }
+
   if (options.includeBase64 === false && !options.savePath) {
     throw new Error("savePath must be provided when includeBase64 is false");
   }
@@ -663,6 +679,7 @@ export async function downloadPickerMedia(
   let mediaItemId = options.mediaItemId;
   let itemProcessingStatus = options.processingStatus;
   let sessionResolvedIsVideo: boolean | undefined;
+  let pickerType: PickerMediaItem["type"];
 
   if (targetBaseUrl) {
     // Restrict downloads to official HTTPS Google Photos media domains immediately
@@ -700,6 +717,7 @@ export async function downloadPickerMedia(
           // The item must match targetBaseUrl. If mediaItemId was also supplied, it must identify the same item.
           if (urlMatches && (!options.mediaItemId || idMatches)) {
             filename = filename || p.filename;
+            pickerType = p.pickerType;
             if (!mimeType) mimeType = p.mimeType;
             if (!mediaItemId) mediaItemId = p.id;
             // Unconditionally assign fresh processing status from session so absent status clears stale caller input
@@ -746,7 +764,7 @@ export async function downloadPickerMedia(
     const searchId = options.mediaItemId;
     // Lookup media item in Picker session with per-attempt quota accounting in listPickerSessionMediaItems
     let pageToken: string | undefined;
-    let foundPhoto: PhotoItem | undefined;
+    let foundPhoto: PickerPhotoItem | undefined;
     do {
       const page = await listPickerSessionMediaItems(
         oauth2Client,
@@ -768,6 +786,7 @@ export async function downloadPickerMedia(
 
     targetBaseUrl = foundPhoto.baseUrl;
     filename = filename || foundPhoto.filename;
+    pickerType = foundPhoto.pickerType;
     mimeType = mimeType || foundPhoto.mimeType;
     mediaItemId = foundPhoto.id;
     // Unconditionally assign fresh processing status from session so absent status clears stale caller input
@@ -804,7 +823,15 @@ export async function downloadPickerMedia(
           );
 
   let downloadUrl = targetBaseUrl;
-  if (isVideo) {
+  if (options.downloadMotion) {
+    if (pickerType === "VIDEO" || (pickerType !== "PHOTO" && isVideo)) {
+      throw new Error(
+        "Motion downloads require a selected photo. For a video, omit downloadMotion.",
+      );
+    }
+    // Picker can expose a motion clip on a PHOTO without video processing metadata.
+    downloadUrl = `${targetBaseUrl}=dv`;
+  } else if (isVideo) {
     if (itemProcessingStatus === "PROCESSING") {
       throw new Error(
         `Video ${mediaItemId || filename || "item"} is currently being processed by Google Photos (processingStatus: "PROCESSING"). Video bytes can only be requested once processing status is READY. Please poll the session again later before downloading.`,
@@ -865,6 +892,27 @@ export async function downloadPickerMedia(
         : undefined) ||
       mimeType ||
       (isVideo ? "video/mp4" : "image/jpeg");
+
+    if (options.downloadMotion) {
+      const clipType =
+        typeof responseContentType === "string"
+          ? responseContentType.split(";", 1)[0].trim().toLowerCase()
+          : "";
+      if (!clipType.startsWith("video/")) {
+        stream.destroy();
+        throw new Error("No motion clip is available for this selected photo.");
+      }
+
+      const extensions: Record<string, string> = {
+        "video/quicktime": ".mov",
+        "video/mp4": ".mp4",
+      };
+      const extension = extensions[clipType];
+      filename =
+        filename && extension
+          ? `${path.parse(filename).name}${extension}`
+          : undefined;
+    }
 
     let savedTo: string | undefined;
     let size = 0;
@@ -997,9 +1045,19 @@ export async function downloadPickerMedia(
       size,
       savedTo,
       base64Data,
-      ...(isVideo ? { isTranscoded: true } : {}),
+      ...(isVideo && !options.downloadMotion ? { isTranscoded: true } : {}),
     };
   } catch (error) {
+    if (
+      options.downloadMotion &&
+      axios.isAxiosError(error) &&
+      error.response?.status === 404
+    ) {
+      error.response.data?.destroy?.();
+      throw new Error("No motion clip is available for this selected photo.", {
+        cause: error,
+      });
+    }
     const message = toError(error, "download picker media").message;
     logger.error(`Failed to download picker media: ${message}`);
     throw new Error(`Failed to download picker media: ${message}`, {

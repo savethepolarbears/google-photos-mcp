@@ -564,6 +564,100 @@ describe("Picker API repositories", () => {
   });
 
   describe("downloadPickerMedia", () => {
+    it("downloads a selected Live Photo's motion without video processing metadata", async () => {
+      const auth = {
+        getRequestHeaders: vi.fn().mockResolvedValue(new Headers()),
+      } as unknown as OAuth2Client;
+      const baseUrl = "https://lh3.googleusercontent.com/live-photo";
+      const listMediaItems = vi.fn().mockResolvedValue({
+        data: {
+          mediaItems: [
+            {
+              id: "live-photo",
+              type: "PHOTO",
+              mediaFile: {
+                baseUrl,
+                filename: "IMG_1234.JPG",
+                mimeType: "image/jpeg",
+              },
+            },
+          ],
+        },
+      });
+      vi.mocked(getPickerClient).mockReturnValue({
+        sessions: { listMediaItems },
+      } as unknown as ReturnType<typeof getPickerClient>);
+
+      const clip = Buffer.from("motion clip");
+      const get = vi.spyOn(axios, "get").mockResolvedValue({
+        data: Readable.from(clip),
+        headers: { "content-type": "video/quicktime" },
+      });
+
+      try {
+        const result = await downloadPickerMedia(auth, {
+          sessionId: "session",
+          mediaItemId: "live-photo",
+          downloadMotion: true,
+        });
+
+        expect(get).toHaveBeenCalledWith(`${baseUrl}=dv`, expect.anything());
+        expect(result).toMatchObject({
+          mediaItemId: "live-photo",
+          filename: "IMG_1234.mov",
+          mimeType: "video/quicktime",
+          base64Data: clip.toString("base64"),
+        });
+      } finally {
+        get.mockRestore();
+      }
+    });
+
+    it("reports a selected photo without a motion clip", async () => {
+      const auth = {
+        getRequestHeaders: vi.fn().mockResolvedValue(new Headers()),
+      } as unknown as OAuth2Client;
+      const listMediaItems = vi.fn().mockResolvedValue({
+        data: {
+          mediaItems: [
+            {
+              id: "still-photo",
+              type: "PHOTO",
+              mediaFile: {
+                baseUrl: "https://lh3.googleusercontent.com/still-photo",
+                filename: "still.jpg",
+                mimeType: "image/jpeg",
+              },
+            },
+          ],
+        },
+      });
+      vi.mocked(getPickerClient).mockReturnValue({
+        sessions: { listMediaItems },
+      } as unknown as ReturnType<typeof getPickerClient>);
+
+      const missing = Object.assign(new Error("Not Found"), {
+        isAxiosError: true,
+        response: { status: 404, data: Readable.from([]) },
+      });
+      const get = vi.spyOn(axios, "get").mockRejectedValue(missing);
+
+      try {
+        await expect(
+          downloadPickerMedia(auth, {
+            sessionId: "session",
+            mediaItemId: "still-photo",
+            downloadMotion: true,
+          }),
+        ).rejects.toThrow(
+          "No motion clip is available for this selected photo",
+        );
+        expect(missing.response.data.destroyed).toBe(true);
+      } finally {
+        get.mockRestore();
+      }
+    });
+
     it("downloads media bytes from baseUrl with Authorization header", async () => {
       const mockOAuthClient = {
         getRequestHeaders: vi

@@ -36,6 +36,17 @@ vi.mock("../../src/utils/logger.js", () => ({
 
 import { setupAuthRoutes } from "../../src/auth/routes.js";
 import { enforceOwnerOnlyPermissions } from "../../src/auth/tokens.js";
+import { downloadPickerMediaSchema } from "../../src/schemas/toolSchemas.js";
+
+it("requires a session and selected media ID for a Picker motion download", () => {
+  expect(() =>
+    downloadPickerMediaSchema.parse({
+      baseUrl: "https://lh3.googleusercontent.com/photo",
+      isVideo: false,
+      downloadMotion: true,
+    }),
+  ).toThrow("Motion downloads require sessionId and mediaItemId");
+});
 
 describe("Security Tests", () => {
   let app: express.Express;
