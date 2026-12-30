@@ -40,6 +40,12 @@ vi.mock("keyv", () => {
       async set(key: string, value: unknown): Promise<void> {
         store.set(`${this.namespace}:${key}`, value);
       }
+      async *iterator() {
+        const prefix = `${this.namespace}:`;
+        for (const [key, value] of store) {
+          if (key.startsWith(prefix)) yield [key.slice(prefix.length), value];
+        }
+      }
       async delete(key: string): Promise<void> {
         store.delete(`${this.namespace}:${key}`);
       }

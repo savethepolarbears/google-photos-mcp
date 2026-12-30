@@ -598,10 +598,6 @@ const tokenStore = new Keyv<string>({
   namespace: "tokens",
 });
 
-// In-memory index of user IDs saved this process lifetime.
-// Used as a fallback when the adapter lacks a query() method (e.g. in tests).
-const _savedUserIds = new Set<string>();
-
 if (typeof tokenStore.on === "function") {
   tokenStore.on("error", (err: Error) => {
     logger.error("keyv token store error:", err);
@@ -633,7 +629,6 @@ export async function saveTokens(
       userId,
       JSON.stringify({ ...tokens, retrievedAt: Date.now() }),
     );
-    _savedUserIds.add(userId);
     enforceOwnerOnlyPermissions(config.tokens.dbPath);
     logger.info(`Saved tokens for user ${userId}`);
   };
@@ -659,50 +654,18 @@ export async function getTokens(userId: string): Promise<TokenData | null> {
  */
 export async function getFirstAvailableTokens(): Promise<TokenData | null> {
   try {
-    // Try the SQLite adapter's query() first (production path).
-    const store = tokenStore as Keyv<string> & {
-      opts?: {
-        store?: {
-          query?: (
-            sql: string,
-          ) => Promise<Array<{ key: string; value: string }>>;
-        };
-      };
-    };
-    const adapter = store.opts?.store;
+    const parsed: TokenData[] = [];
 
-    let parsed: TokenData[] = [];
+    // Keyv deserializes values and scopes iteration to the token namespace.
+    for await (const [, raw] of tokenStore.iterator()) {
+      if (typeof raw !== "string") continue;
 
-    if (adapter && typeof adapter.query === "function") {
-      // The @keyv/sqlite table is named after the namespace ("tokens").
-      const rows: Array<{ key: string; value: string }> = await adapter.query(
-        `SELECT key, value FROM keyv WHERE key LIKE 'tokens:%'`,
-      );
-      parsed = rows
-        .map((row) => {
-          try {
-            // Keyv stores values as {"value": "{...}"} — need to unwrap
-            const keyvWrapper = JSON.parse(row.value);
-            const innerValue =
-              typeof keyvWrapper === "object" && keyvWrapper?.value
-                ? keyvWrapper.value
-                : row.value;
-            const tokenData =
-              typeof innerValue === "string"
-                ? (JSON.parse(innerValue) as TokenData)
-                : (innerValue as TokenData);
-            return tokenData;
-          } catch {
-            return null;
-          }
-        })
-        .filter((t): t is TokenData => t !== null);
-    } else if (_savedUserIds.size > 0) {
-      // Fallback: iterate the in-memory user index (used in tests / non-SQLite adapters).
-      const results = await Promise.all(
-        [..._savedUserIds].map((uid) => getTokens(uid)),
-      );
-      parsed = results.filter((t): t is TokenData => t !== null);
+      try {
+        const tokens = JSON.parse(raw) as TokenData | null;
+        if (tokens) parsed.push(tokens);
+      } catch {
+        // Skip malformed records so the other stored credentials remain usable.
+      }
     }
 
     if (parsed.length === 0) {
